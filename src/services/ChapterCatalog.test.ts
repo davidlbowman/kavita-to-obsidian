@@ -136,7 +136,10 @@ describe("loadChapterInfo", () => {
 			const ids = yield* distinctPositiveInts(2);
 			const [first, second] = [nth(ids, 0), nth(ids, 1)];
 			const volumes = yield* sampleVolumes(2);
-			const [a, b] = [nth(volumes, 0), nth(volumes, 1)];
+			const [a, b] = [
+				{ ...nth(volumes, 0), chapters: [{ id: first }] },
+				nth(volumes, 1),
+			];
 			const bySeries = new Map([
 				[first, [a]],
 				[second, [b]],
@@ -150,6 +153,7 @@ describe("loadChapterInfo", () => {
 			const catalog = yield* loadChapterInfo(kavita, [first, second, first]);
 
 			assert.sameMembers(calls, [first, second]);
+			assert.isTrue(catalog.has(first));
 			for (const info of toChapterInfo([a, b])) {
 				assert.isTrue(catalog.has(info.chapterId));
 			}
