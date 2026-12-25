@@ -449,6 +449,15 @@ export const FormatOptions = PluginSettings.mapFields((fields) => ({
 export type FormatOptions = typeof FormatOptions.Type;
 
 /**
+ * Whether a URL is one Kavita can be served from.
+ *
+ * @since 2.0.0
+ * @category Plugin Schemas
+ */
+export const isHttpUrl = (url: URL): boolean =>
+	url.protocol === "http:" || url.protocol === "https:";
+
+/**
  * Base URL of the Kavita server; must be http(s).
  *
  * @since 2.0.0
@@ -456,9 +465,8 @@ export type FormatOptions = typeof FormatOptions.Type;
  */
 export const KavitaUrl = Schema.URLFromString.pipe(
 	Schema.check(
-		Schema.makeFilter(
-			(url: URL) => url.protocol === "http:" || url.protocol === "https:",
-			{ message: "must be an http:// or https:// address" },
-		),
+		Schema.makeFilter(isHttpUrl, {
+			message: "must be an http:// or https:// address",
+		}),
 	),
 );

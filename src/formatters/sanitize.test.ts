@@ -40,6 +40,23 @@ describe("decodeHtmlEntities", () => {
 
 	it("leaves unknown named entities alone", () => {
 		expect(decodeHtmlEntities("&bogus; &copy;")).toBe("&bogus; &copy;");
+		expect(decodeHtmlEntities("&constructor; &toString;")).toBe(
+			"&constructor; &toString;",
+		);
+	});
+
+	it("decodes entities beyond the basic plane, such as emoji", () => {
+		expect(decodeHtmlEntities("&#128512;&#x1F600;&#X1f600;")).toBe("😀😀😀");
+	});
+
+	it("leaves code points that don't exist alone", () => {
+		expect(decodeHtmlEntities("&#99999999; &#x110000;")).toBe(
+			"&#99999999; &#x110000;",
+		);
+	});
+
+	it("decodes each entity once", () => {
+		expect(decodeHtmlEntities("&amp;#39; &amp;lt;")).toBe("&#39; &lt;");
 	});
 
 	it("decodes mixed content", () => {

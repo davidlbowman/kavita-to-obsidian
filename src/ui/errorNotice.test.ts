@@ -15,7 +15,11 @@ import {
 	ObsidianWriteError,
 	type SyncError,
 } from "../errors.js";
-import { describeSyncError, TROUBLESHOOTING_URL } from "./errorNotice.js";
+import {
+	describeSyncError,
+	TROUBLESHOOTING_URL,
+	unexpectedError,
+} from "./errorNotice.js";
 
 const slugify = (heading: string): string =>
 	heading
@@ -56,6 +60,15 @@ const everyError: ReadonlyArray<SyncError> = [
 	new ObsidianFolderError({ path: "Kavita", operation: "create" }),
 	new ObsidianFolderError({ path: "Kavita/Old", operation: "delete" }),
 ];
+
+describe("unexpectedError", () => {
+	it("names what failed and points at the console, with no anchor", () => {
+		expect(unexpectedError("Sync")).toEqual({
+			message: "Sync failed unexpectedly. Check the developer console.",
+			anchor: "",
+		});
+	});
+});
 
 describe("describeSyncError", () => {
 	it("links every error to a heading that exists in TROUBLESHOOTING.md", () => {

@@ -1,25 +1,17 @@
+/**
+ * Obsidian's community-review lint rules, and nothing else: oxlint covers
+ * general linting. `bun run lint:obsidian` checks the plugin source with this
+ * file; `bun run review:scan` reuses {@link reviewRules} over the whole
+ * repository, the way the real review does.
+ */
 import { defineConfig } from "eslint/config";
 import obsidianmd from "eslint-plugin-obsidianmd";
 import globals from "globals";
 
-export default defineConfig([
-	{
-		ignores: [
-			"node_modules/**",
-			"**/*.test.ts",
-			"**/__mocks__/**",
-			"test-integration/**",
-			"test-support/**",
-			"scripts/**",
-			"coverage/**",
-			"main.js",
-			"*.config.ts",
-			"*.config.mjs",
-		],
-	},
+export const reviewRules = defineConfig([
 	...obsidianmd.configs.recommended,
 	{
-		files: ["src/**/*.ts"],
+		files: ["**/*.ts"],
 		languageOptions: {
 			parserOptions: { projectService: true },
 			globals: globals.browser,
@@ -31,4 +23,21 @@ export default defineConfig([
 			],
 		},
 	},
+]);
+
+export default defineConfig([
+	{
+		ignores: [
+			"node_modules/**",
+			"coverage/**",
+			"main.js",
+			"*.config.*",
+			"**/*.test.ts",
+			"**/__mocks__/**",
+			"scripts/**",
+			"test-integration/**",
+			"test-support/**",
+		],
+	},
+	...reviewRules,
 ]);

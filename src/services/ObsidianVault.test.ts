@@ -28,19 +28,20 @@ const failingTrash = (fake: FakeApp): ObsidianApp["Service"] => ({
 });
 
 describe("ObsidianVault", () => {
-	it.effect("writeText creates, updates, and skips unchanged notes", () =>
-		Effect.gen(function* () {
-			const fake = makeFakeApp();
-			const outcomes = yield* withVault(fake.app, (v) =>
-				Effect.all([
-					v.writeText("note.md", "one"),
-					v.writeText("note.md", "two"),
-					v.writeText("note.md", "two"),
-				]),
-			);
-			assert.deepStrictEqual(outcomes, ["created", "updated", "unchanged"]);
-			assert.strictEqual(fake.read("note.md"), "two");
-		}),
+	it.effect(
+		"writeText creates a missing note and overwrites an existing one",
+		() =>
+			Effect.gen(function* () {
+				const fake = makeFakeApp();
+				const outcomes = yield* withVault(fake.app, (v) =>
+					Effect.all([
+						v.writeText("note.md", "one"),
+						v.writeText("note.md", "two"),
+					]),
+				);
+				assert.deepStrictEqual(outcomes, ["created", "updated"]);
+				assert.strictEqual(fake.read("note.md"), "two");
+			}),
 	);
 
 	it.effect(
@@ -78,13 +79,12 @@ describe("ObsidianVault", () => {
 			const fake = makeFakeApp();
 			const first = new TextEncoder().encode("first").buffer;
 			const second = new TextEncoder().encode("second").buffer;
-			const outcomes = yield* withVault(fake.app, (v) =>
+			yield* withVault(fake.app, (v) =>
 				Effect.all([
 					v.writeBinaryIfMissing("cover.png", first),
 					v.writeBinaryIfMissing("cover.png", second),
 				]),
 			);
-			assert.deepStrictEqual(outcomes, ["created", "unchanged"]);
 			assert.strictEqual(fake.binaries().get("cover.png"), first);
 		}),
 	);
@@ -101,14 +101,14 @@ describe("ObsidianVault", () => {
 		}),
 	);
 
-	it.effect("exists sees files and folders", () =>
+	it.effect("has sees files and folders", () =>
 		Effect.gen(function* () {
 			const fake = makeFakeApp();
 			fake.seed("Root/a.md", "a");
-			const [file, folder, missing] = yield* withVault(fake.app, (v) =>
-				Effect.all([v.exists("Root/a.md"), v.exists("Root"), v.exists("nope")]),
+			const seen = yield* withVault(fake.app, (v) =>
+				Effect.succeed([v.has("Root/a.md"), v.has("Root"), v.has("nope")]),
 			);
-			assert.deepStrictEqual([file, folder, missing], [true, true, false]);
+			assert.deepStrictEqual(seen, [true, true, false]);
 		}),
 	);
 

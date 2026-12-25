@@ -23,14 +23,13 @@ import {
 	buildCoverPath,
 	buildLibraryPath,
 	buildSeriesPath,
-	buildUniqueBookPath,
 	COVERS_FOLDER,
 	sanitizePathSegment,
 } from "../formatters/paths.js";
 import { singleNote } from "../formatters/singleNote.js";
 import type { Book, BookNoteRef, SyncSummary } from "../schemas.js";
 import { loadChapterInfo, toBooks } from "./ChapterCatalog.js";
-import { KavitaClient } from "./KavitaClient.js";
+import { KAVITA_CONCURRENCY, KavitaClient } from "./KavitaClient.js";
 import { ObsidianVault, type WriteOutcome } from "./ObsidianVault.js";
 import { PluginConfig } from "./PluginConfig.js";
 import { SyncProgress } from "./SyncProgress.js";
@@ -93,16 +92,14 @@ export const findBookNote = (
 };
 
 interface NoteWrite {
-	readonly outcome: WriteOutcome;
+	readonly outcome: WriteOutcome | "unchanged";
 	readonly newHighlights: number;
 }
 
-const tally = (writes: ReadonlyArray<NoteWrite>) => ({
-	newHighlights: writes.reduce((sum, w) => sum + w.newHighlights, 0),
-	notesCreated: writes.filter((w) => w.outcome === "created").length,
-	notesUpdated: writes.filter((w) => w.outcome === "updated").length,
-	notesUnchanged: writes.filter((w) => w.outcome === "unchanged").length,
-});
+const count = (
+	writes: ReadonlyArray<NoteWrite>,
+	outcome: NoteWrite["outcome"],
+) => writes.filter((write) => write.outcome === outcome).length;
 
 /**
  * Writes Kavita highlights into the vault in the configured layout.
@@ -139,13 +136,21 @@ export class NoteSync extends Context.Service<
 			) {
 				const existing = Option.getOrUndefined(yield* vault.readText(path));
 				const text = mergeNote(existing, content);
-				const before =
-					existing === undefined ? new Set() : syncedHighlightIds(existing);
-				const newHighlights = [...syncedHighlightIds(text)].filter(
-					(id) => !before.has(id),
-				).length;
-				const outcome = yield* vault.writeText(path, text);
-				return { outcome, newHighlights };
+				if (existing === text) {
+					const unchanged: NoteWrite = {
+						outcome: "unchanged",
+						newHighlights: 0,
+					};
+					return unchanged;
+				}
+				const before = syncedHighlightIds(existing ?? "");
+				const write: NoteWrite = {
+					outcome: yield* vault.writeText(path, text),
+					newHighlights: [...syncedHighlightIds(text)].filter(
+						(id) => !before.has(id),
+					).length,
+				};
+				return write;
 			});
 
 			const loadBooks = Effect.gen(function* () {
@@ -160,31 +165,82 @@ export class NoteSync extends Context.Service<
 				return toBooks(annotations, catalog);
 			});
 
-			const coverFor = Effect.fnUntraced(function* (book: Book) {
-				for (const extension of COVER_EXTENSIONS) {
-					const path = buildCoverPath(root, book.chapterId, extension);
-					if (yield* vault.exists(path)) return Option.some(path);
-				}
-				const image = yield* kavita.cover(book.chapterId);
-				if (Option.isNone(image)) return Option.none<string>();
-				yield* vault.ensureFolder(normalizePath(`${root}/${COVERS_FOLDER}`));
-				const path = buildCoverPath(
-					root,
-					book.chapterId,
-					image.value.extension,
-				);
-				yield* vault.writeBinaryIfMissing(path, image.value.data);
-				return Option.some(path);
+			const summarize = (
+				books: ReadonlyArray<Book>,
+				writes: ReadonlyArray<NoteWrite>,
+				notesDeleted: number,
+				openPath: string,
+			): SyncSummary => ({
+				highlights: books.reduce(
+					(sum, book) => sum + visibleCount(book.annotations, config),
+					0,
+				),
+				newHighlights: writes.reduce((sum, w) => sum + w.newHighlights, 0),
+				books: books.length,
+				notesCreated: count(writes, "created"),
+				notesUpdated: count(writes, "updated"),
+				notesUnchanged: count(writes, "unchanged"),
+				notesDeleted,
+				openPath,
 			});
 
-			const safeCover = (book: Book) =>
-				coverFor(book).pipe(
+			const savedCover = (book: Book): string | undefined =>
+				COVER_EXTENSIONS.map((extension) =>
+					buildCoverPath(root, book.chapterId, extension),
+				).find((path) => vault.has(path));
+
+			const downloadCover = (book: Book) =>
+				Effect.gen(function* () {
+					const image = yield* kavita.cover(book.chapterId);
+					if (Option.isNone(image)) return undefined;
+					const path = buildCoverPath(
+						root,
+						book.chapterId,
+						image.value.extension,
+					);
+					yield* vault.writeBinaryIfMissing(path, image.value.data);
+					return path;
+				}).pipe(
 					Effect.catch((error) =>
 						Effect.logWarning(`No cover for "${book.bookTitle}"`, error).pipe(
-							Effect.as(Option.none<string>()),
+							Effect.as(undefined),
 						),
 					),
 				);
+
+			const loadCovers = Effect.fn("NoteSync.loadCovers")(function* (
+				books: ReadonlyArray<Book>,
+			) {
+				const covers = new Map<number, string>();
+				const missing: Array<Book> = [];
+				for (const book of books) {
+					const path = savedCover(book);
+					if (path === undefined) missing.push(book);
+					else covers.set(book.chapterId, path);
+				}
+				if (missing.length === 0) return covers;
+				yield* (yield* SyncProgress).report(
+					`Getting ${missing.length === 1 ? "a cover" : `${missing.length} covers`}…`,
+				);
+				yield* vault
+					.ensureFolder(normalizePath(`${root}/${COVERS_FOLDER}`))
+					.pipe(
+						Effect.andThen(
+							Effect.forEach(
+								missing,
+								(book) =>
+									Effect.map(downloadCover(book), (path) => {
+										if (path !== undefined) covers.set(book.chapterId, path);
+									}),
+								{ concurrency: KAVITA_CONCURRENCY, discard: true },
+							),
+						),
+						Effect.catch((error) =>
+							Effect.logWarning("Skipping covers", error),
+						),
+					);
+				return covers;
+			});
 
 			const trashOrphans = Effect.fn("NoteSync.trashOrphans")(function* (
 				orphans: ReadonlyArray<string>,
@@ -206,40 +262,41 @@ export class NoteSync extends Context.Service<
 				const progress = yield* SyncProgress;
 				const books = yield* loadBooks;
 				yield* vault.ensureFolder(root);
+				const covers = config.downloadCovers
+					? yield* loadCovers(books)
+					: new Map<number, string>();
 				const refs = yield* vault.bookNotes(root);
 				const claimed = new Set<string>();
-				const written = new Set<string>();
 				const writes: Array<NoteWrite> = [];
 
 				for (const [index, book] of books.entries()) {
 					yield* progress.report(
 						`Writing ${index + 1} of ${books.length}: ${book.bookTitle}`,
 					);
-					const cover = config.downloadCovers
-						? Option.getOrUndefined(yield* safeCover(book))
-						: undefined;
-					const known = findBookNote(refs, claimed, book);
-					let path = known?.path;
+					let path = findBookNote(refs, claimed, book)?.path;
 					if (path === undefined) {
-						const base = buildBookPath(root, book.seriesName, book.bookTitle);
-						const taken = written.has(base) || (yield* vault.exists(base));
-						path = taken
-							? buildUniqueBookPath(
-									root,
-									book.seriesName,
-									book.bookTitle,
-									book.chapterId,
-									new Set([base]),
-								)
-							: base;
+						const plain = buildBookPath(root, book.seriesName, book.bookTitle);
+						path =
+							claimed.has(plain) || vault.has(plain)
+								? buildBookPath(
+										root,
+										book.seriesName,
+										book.bookTitle,
+										book.chapterId,
+									)
+								: plain;
 						yield* vault.ensureFolder(buildSeriesPath(root, book.seriesName));
 					}
-					written.add(path);
 					claimed.add(path);
 					writes.push(
 						yield* writeNote(
 							path,
-							bookNote(book, config, config.kavitaUrl, cover),
+							bookNote(
+								book,
+								config,
+								config.kavitaUrl,
+								covers.get(book.chapterId),
+							),
 						),
 					);
 				}
@@ -259,23 +316,17 @@ export class NoteSync extends Context.Service<
 				yield* trashOrphans(orphans);
 
 				const library = buildLibraryPath(root);
-				if (config.createLibraryView && !(yield* vault.exists(library))) {
+				if (config.createLibraryView && !vault.has(library)) {
 					yield* vault.writeText(library, libraryBase(root));
 				}
 
-				const summary: SyncSummary = {
-					highlights: books.reduce(
-						(sum, b) => sum + visibleCount(b.annotations, config),
-						0,
-					),
-					books: books.length,
-					...tally(writes),
-					notesDeleted: orphans.length,
-					openPath: config.createLibraryView
-						? library
-						: ([...written][0] ?? root),
-				};
-				return summary;
+				const [first = root] = claimed;
+				return summarize(
+					books,
+					writes,
+					orphans.length,
+					config.createLibraryView ? library : first,
+				);
 			});
 
 			const syncSingle = Effect.gen(function* () {
@@ -289,17 +340,7 @@ export class NoteSync extends Context.Service<
 					path,
 					singleNote(books, config, config.kavitaUrl),
 				);
-				const summary: SyncSummary = {
-					highlights: books.reduce(
-						(sum, b) => sum + visibleCount(b.annotations, config),
-						0,
-					),
-					books: books.length,
-					...tally([write]),
-					notesDeleted: 0,
-					openPath: path,
-				};
-				return summary;
+				return summarize(books, [write], 0, path);
 			});
 
 			return NoteSync.of({

@@ -6,52 +6,51 @@
  *
  * @module
  */
-import { Option, Predicate, Schema } from "effect";
+import { identity, Option, Predicate, Schema } from "effect";
 import type { Annotation } from "../schemas.js";
 
-/**
- * Lookup map of named HTML entities to their decoded characters.
- *
- * @since 1.2.0
- * @category Sanitize
- */
-const NAMED_ENTITIES: Readonly<Record<string, string>> = {
-	amp: "&",
-	lt: "<",
-	gt: ">",
-	quot: '"',
-	apos: "'",
-	nbsp: " ",
-	mdash: "\u2014",
-	ndash: "\u2013",
-	hellip: "\u2026",
-	rsquo: "\u2019",
-	lsquo: "\u2018",
-	rdquo: "\u201D",
-	ldquo: "\u201C",
-};
+const NAMED_ENTITIES: ReadonlyMap<string, string> = new Map([
+	["amp", "&"],
+	["lt", "<"],
+	["gt", ">"],
+	["quot", '"'],
+	["apos", "'"],
+	["nbsp", " "],
+	["mdash", "\u2014"],
+	["ndash", "\u2013"],
+	["hellip", "\u2026"],
+	["rsquo", "\u2019"],
+	["lsquo", "\u2018"],
+	["rdquo", "\u201D"],
+	["ldquo", "\u201C"],
+]);
+
+const ENTITY = /&(?:#(\d+)|#x([0-9a-f]+)|([a-z]+));/gi;
+const MAX_CODE_POINT = 0x10ffff;
 
 /**
  * Decode HTML entities in a string to their character equivalents.
  *
  * Supports named entities (e.g. `&amp;`, `&rsquo;`), numeric decimal
- * entities (e.g. `&#39;`), and hexadecimal entities (e.g. `&#x27;`).
+ * entities (e.g. `&#39;`), and hexadecimal entities (e.g. `&#x27;`),
+ * including ones beyond the basic plane such as emoji. Each entity is decoded
+ * once, and anything unrecognized is left as written.
  *
  * @since 1.2.0
  * @category Sanitize
  */
 export const decodeHtmlEntities = (text: string): string =>
-	text
-		.replace(
-			/&([a-zA-Z]+);/g,
-			(match, name: string) => NAMED_ENTITIES[name] ?? match,
-		)
-		.replace(/&#(\d+);/g, (_match, digits: string) =>
-			String.fromCharCode(Number.parseInt(digits, 10)),
-		)
-		.replace(/&#x([0-9a-fA-F]+);/g, (_match, hex: string) =>
-			String.fromCharCode(Number.parseInt(hex, 16)),
-		);
+	text.replace(
+		ENTITY,
+		(entity, decimal?: string, hex?: string, name?: string) => {
+			if (name !== undefined) return NAMED_ENTITIES.get(name) ?? entity;
+			const code =
+				decimal === undefined
+					? Number.parseInt(hex ?? "", 16)
+					: Number.parseInt(decimal, 10);
+			return code <= MAX_CODE_POINT ? String.fromCodePoint(code) : entity;
+		},
+	);
 
 /**
  * Remove all HTML tags from a string, preserving inner text content.
@@ -110,6 +109,15 @@ export type CommentFields = Pick<
 	"comment" | "commentHtml" | "commentPlainText"
 >;
 
+const usable = (
+	field: string | null,
+	toText: (raw: string) => string,
+): string | undefined => {
+	const raw = field?.trim() ?? "";
+	if (raw === "" || raw === "{}") return undefined;
+	return decodeHtmlEntities(toText(raw)).trim() || undefined;
+};
+
 /**
  * Resolve the best available comment text from an annotation's comment fields.
  *
@@ -120,35 +128,8 @@ export type CommentFields = Pick<
  * @since 1.2.0
  * @category Sanitize
  */
-export const resolveComment = (annotation: CommentFields): string | null => {
-	if (annotation.commentPlainText !== null) {
-		const trimmed = decodeHtmlEntities(annotation.commentPlainText).trim();
-		if (trimmed !== "" && trimmed !== "{}") {
-			return trimmed;
-		}
-	}
-
-	if (annotation.commentHtml !== null) {
-		const trimmed = annotation.commentHtml.trim();
-		if (trimmed !== "") {
-			const cleaned = decodeHtmlEntities(stripHtmlTags(trimmed)).trim();
-			if (cleaned !== "") {
-				return cleaned;
-			}
-		}
-	}
-
-	if (annotation.comment !== null) {
-		const trimmed = annotation.comment.trim();
-		if (trimmed !== "" && trimmed !== "{}") {
-			const extracted = decodeHtmlEntities(
-				extractTextFromQuillDelta(trimmed),
-			).trim();
-			if (extracted !== "") {
-				return extracted;
-			}
-		}
-	}
-
-	return null;
-};
+export const resolveComment = (annotation: CommentFields): string | null =>
+	usable(annotation.commentPlainText, identity) ??
+	usable(annotation.commentHtml, stripHtmlTags) ??
+	usable(annotation.comment, extractTextFromQuillDelta) ??
+	null;

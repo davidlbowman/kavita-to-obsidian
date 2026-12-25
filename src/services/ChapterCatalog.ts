@@ -3,9 +3,9 @@
  *
  * @module
  */
-import { Effect } from "effect";
+import { type Array as Arr, Effect } from "effect";
 import type { Annotation, Book, ChapterInfo, Volume } from "../schemas.js";
-import type { KavitaClient } from "./KavitaClient.js";
+import { KAVITA_CONCURRENCY, type KavitaClient } from "./KavitaClient.js";
 
 const nonEmpty = (value: string | null | undefined): string | undefined =>
 	value === null || value === undefined || value.trim() === ""
@@ -79,7 +79,7 @@ export const loadChapterInfo = Effect.fn("ChapterCatalog.loadChapterInfo")(
 						).pipe(Effect.as([])),
 					),
 				),
-			{ concurrency: 4 },
+			{ concurrency: KAVITA_CONCURRENCY },
 		);
 		const catalog: ChapterInfoMap = new Map(
 			perSeries.flat().map((info) => [info.chapterId, info]),
@@ -99,30 +99,27 @@ export const toBooks = (
 	annotations: ReadonlyArray<Annotation>,
 	catalog: ChapterInfoMap,
 ): Array<Book> => {
-	const byChapter = new Map<number, Array<Annotation>>();
+	const byChapter = new Map<number, Arr.NonEmptyArray<Annotation>>();
 	for (const annotation of annotations) {
 		const group = byChapter.get(annotation.chapterId);
 		if (group === undefined) byChapter.set(annotation.chapterId, [annotation]);
 		else group.push(annotation);
 	}
-	return [...byChapter.values()].flatMap((group): Array<Book> => {
+	return Array.from(byChapter.values(), (group): Book => {
 		const first = group[0];
-		if (first === undefined) return [];
 		const info = catalog.get(first.chapterId);
-		return [
-			{
-				bookTitle:
-					info?.bookTitle ?? first.chapterTitle ?? `Chapter ${first.chapterId}`,
-				seriesName: first.seriesName ?? `Series ${first.seriesId}`,
-				seriesIndex: info?.sortOrder ?? 1,
-				seriesId: first.seriesId,
-				chapterId: first.chapterId,
-				libraryId: first.libraryId,
-				added: info?.added ?? "",
-				authors: info?.authors ?? [],
-				genres: info?.genres ?? [],
-				annotations: group,
-			},
-		];
+		return {
+			bookTitle:
+				info?.bookTitle ?? first.chapterTitle ?? `Chapter ${first.chapterId}`,
+			seriesName: first.seriesName ?? `Series ${first.seriesId}`,
+			seriesIndex: info?.sortOrder ?? 1,
+			seriesId: first.seriesId,
+			chapterId: first.chapterId,
+			libraryId: first.libraryId,
+			added: info?.added ?? "",
+			authors: info?.authors ?? [],
+			genres: info?.genres ?? [],
+			annotations: group,
+		};
 	});
 };

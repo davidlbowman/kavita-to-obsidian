@@ -5,6 +5,7 @@
  */
 import { Match, Schema } from "effect";
 import type { SyncError } from "../errors.js";
+import { ENDPOINTS } from "../services/KavitaClient.js";
 
 /**
  * Base URL for troubleshooting documentation.
@@ -32,8 +33,16 @@ export const ErrorNoticeContent = Schema.Struct({
  */
 export type ErrorNoticeContent = typeof ErrorNoticeContent.Type;
 
-const AUTHENTICATE = "/api/Plugin/authenticate";
-const ANNOTATIONS = "/api/Annotation/all-filtered";
+/**
+ * What to say when a failure isn't one of the plugin's own errors.
+ *
+ * @since 2.0.0
+ * @category Error Notice
+ */
+export const unexpectedError = (action: string): ErrorNoticeContent => ({
+	message: `${action} failed unexpectedly. Check the developer console.`,
+	anchor: "",
+});
 
 /**
  * Describe a sync or connection error for the user, with a troubleshooting
@@ -60,7 +69,7 @@ export const describeSyncError = (error: SyncError): ErrorNoticeContent =>
 			anchor: "#authentication-failed",
 		}),
 		KavitaNetworkError: (e) => {
-			if (e.statusCode === 404 && e.endpoint === ANNOTATIONS) {
+			if (e.statusCode === 404 && e.endpoint === ENDPOINTS.annotations) {
 				return {
 					message:
 						"This Kavita server doesn't support highlights. Update Kavita to 0.8.8 or newer.",
@@ -86,7 +95,7 @@ export const describeSyncError = (error: SyncError): ErrorNoticeContent =>
 			};
 		},
 		KavitaParseError: (e) =>
-			e.endpoint === AUTHENTICATE
+			e.endpoint === ENDPOINTS.authenticate
 				? {
 						message:
 							"That URL doesn't look like a Kavita server. Check the server URL.",

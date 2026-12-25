@@ -16,7 +16,7 @@ import { ObsidianApp } from "./ObsidianApp.js";
  * @since 2.0.0
  * @category Vault
  */
-export type WriteOutcome = "created" | "updated" | "unchanged";
+export type WriteOutcome = "created" | "updated";
 
 /**
  * Vault adapter.
@@ -35,8 +35,8 @@ export class ObsidianVault extends Context.Service<
 		writeBinaryIfMissing(
 			path: string,
 			data: ArrayBuffer,
-		): Effect.Effect<WriteOutcome, ObsidianWriteError>;
-		exists(path: string): Effect.Effect<boolean>;
+		): Effect.Effect<void, ObsidianWriteError>;
+		has(path: string): boolean;
 		ensureFolder(path: string): Effect.Effect<void, ObsidianFolderError>;
 		bookNotes(root: string): Effect.Effect<ReadonlyArray<BookNoteRef>>;
 		trashFile(path: string): Effect.Effect<void, ObsidianWriteError>;
@@ -68,9 +68,6 @@ export class ObsidianVault extends Context.Service<
 						try: async (): Promise<WriteOutcome> => {
 							const existing = vault.getAbstractFileByPath(path);
 							if (existing instanceof TFile) {
-								if ((await vault.read(existing)) === content) {
-									return "unchanged";
-								}
 								await vault.modify(existing, content);
 								return "updated";
 							}
@@ -85,19 +82,16 @@ export class ObsidianVault extends Context.Service<
 				"ObsidianVault.writeBinaryIfMissing",
 			)((path: string, data: ArrayBuffer) =>
 				Effect.tryPromise({
-					try: async (): Promise<WriteOutcome> => {
-						if (vault.getAbstractFileByPath(path) !== null) {
-							return "unchanged";
+					try: async () => {
+						if (!has(path)) {
+							await vault.createBinary(path, data);
 						}
-						await vault.createBinary(path, data);
-						return "created";
 					},
 					catch: (cause) => new ObsidianWriteError({ path, cause }),
 				}),
 			);
 
-			const exists = (path: string) =>
-				Effect.sync(() => vault.getAbstractFileByPath(path) !== null);
+			const has = (path: string) => vault.getAbstractFileByPath(path) !== null;
 
 			const ensureFolder = Effect.fn("ObsidianVault.ensureFolder")(
 				(path: string) =>
@@ -181,7 +175,7 @@ export class ObsidianVault extends Context.Service<
 				readText,
 				writeText,
 				writeBinaryIfMissing,
-				exists,
+				has,
 				ensureFolder,
 				bookNotes,
 				trashFile,

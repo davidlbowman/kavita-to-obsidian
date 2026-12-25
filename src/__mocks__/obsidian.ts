@@ -20,34 +20,6 @@ export const requestUrl =
 	vi.fn<(param: RequestUrlParam) => Promise<RequestUrlResponse>>();
 
 /**
- * Every notice shown since the last {@link clearCapturedNotices}.
- *
- * @since 1.2.0
- * @category Mocks
- */
-export const capturedNotices: Array<{ message: string; timeout?: number }> = [];
-
-/**
- * @since 1.2.0
- * @category Mocks
- */
-export const clearCapturedNotices = (): void => {
-	capturedNotices.length = 0;
-};
-
-/**
- * Records its message instead of rendering.
- *
- * @since 1.2.0
- * @category Mocks
- */
-export class Notice {
-	constructor(message: string, timeout?: number) {
-		capturedNotices.push({ message, timeout });
-	}
-}
-
-/**
  * Mirrors Obsidian's `normalizePath`.
  *
  * @since 0.0.1

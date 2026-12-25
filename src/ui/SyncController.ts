@@ -25,6 +25,7 @@ import {
 	describeSyncError,
 	type ErrorNoticeContent,
 	TROUBLESHOOTING_URL,
+	unexpectedError,
 } from "./errorNotice.js";
 
 /**
@@ -69,6 +70,28 @@ const troubleshootingLink = (fragment: DocumentFragment, anchor: string) => {
 		text: "How to fix this",
 		href: `${TROUBLESHOOTING_URL}${anchor}`,
 	});
+};
+
+const describeFailure = (
+	exit: Exit.Failure<unknown, SyncError>,
+	action: string,
+): ErrorNoticeContent =>
+	Option.match(Exit.findErrorOption(exit), {
+		onSome: describeSyncError,
+		onNone: () => {
+			console.error(`Kavita: ${action} failed unexpectedly`, exit.cause);
+			return unexpectedError(action);
+		},
+	});
+
+const settle = (
+	notice: Notice | undefined,
+	message: DocumentFragment,
+	lingerMs: number,
+) => {
+	const shown = notice ?? new Notice("", 0);
+	shown.setMessage(message);
+	window.setTimeout(() => shown.hide(), lingerMs);
 };
 
 /**
@@ -193,39 +216,31 @@ export class SyncController {
 				lastSyncSummary: text,
 			});
 			if (origin === "automatic" && summary.newHighlights === 0) return;
-			const message = createFragment((f) => {
-				f.createSpan({ text: `Kavita: ${text}` });
-				f.createEl("br");
-				const open = f.createEl("a", { text: "Open", href: "#" });
-				open.addEventListener("click", (event) => {
-					event.preventDefault();
-					void this.open(summary.openPath);
-				});
-			});
-			const shown = notice ?? new Notice("", 0);
-			shown.setMessage(message);
-			window.setTimeout(() => shown.hide(), NOTICE_LINGER_MS);
+			settle(
+				notice,
+				createFragment((f) => {
+					f.createSpan({ text: `Kavita: ${text}` });
+					f.createEl("br");
+					const open = f.createEl("a", { text: "Open", href: "#" });
+					open.addEventListener("click", (event) => {
+						event.preventDefault();
+						void this.open(summary.openPath);
+					});
+				}),
+				NOTICE_LINGER_MS,
+			);
 			return;
 		}
-		const failure = Option.getOrUndefined(Exit.findErrorOption(exit));
-		const content =
-			failure === undefined
-				? {
-						message: "Sync failed unexpectedly. Check the developer console.",
-						anchor: "",
-					}
-				: describeSyncError(failure);
-		if (failure === undefined) {
-			console.error("Kavita sync failed unexpectedly", exit.cause);
-		}
+		const content = describeFailure(exit, "Sync");
 		this.lastError = content.message;
-		const message = createFragment((f) => {
-			f.createSpan({ text: content.message });
-			if (content.anchor !== "") troubleshootingLink(f, content.anchor);
-		});
-		const shown = notice ?? new Notice("", 0);
-		shown.setMessage(message);
-		window.setTimeout(() => shown.hide(), NOTICE_LINGER_MS * 2);
+		settle(
+			notice,
+			createFragment((f) => {
+				f.createSpan({ text: content.message });
+				if (content.anchor !== "") troubleshootingLink(f, content.anchor);
+			}),
+			NOTICE_LINGER_MS * 2,
+		);
 	}
 
 	/**
@@ -252,14 +267,7 @@ export class SyncController {
 				text: describeConnection(exit.value),
 			};
 		}
-		const failure = Option.getOrUndefined(Exit.findErrorOption(exit));
-		return {
-			ok: false,
-			error:
-				failure === undefined
-					? { message: "Connection check failed unexpectedly.", anchor: "" }
-					: describeSyncError(failure),
-		};
+		return { ok: false, error: describeFailure(exit, "Connection check") };
 	}
 
 	/**

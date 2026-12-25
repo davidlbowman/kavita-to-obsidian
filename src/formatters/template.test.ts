@@ -79,6 +79,33 @@ describe("renderTemplate", () => {
 		expect(renderTemplate("{{/if}}", {})).toBe("");
 	});
 
+	it("treats unknown or malformed tags as plain text", () => {
+		expect(renderTemplate("{{#if a-b}}x {{ a }} {{}}", { a: 1 })).toBe(
+			"{{#if a-b}}x {{ a }} {{}}",
+		);
+	});
+
+	it("accepts any whitespace after #if", () => {
+		expect(
+			renderTemplate("{{#if\ta}}A{{#if  b}}B{{/if}}{{/if}}", { a: 1 }),
+		).toBe("A");
+	});
+
+	it("never expands template syntax that arrives inside a value", () => {
+		expect(
+			renderTemplate("{{a}}", { a: "{{b}}{{#if b}}x{{/if}}", b: "no" }),
+		).toBe("{{b}}{{#if b}}x{{/if}}");
+	});
+
+	it("renders alternating templates correctly", () => {
+		const context = { a: "A", b: "B" };
+		for (let round = 0; round < 3; round++) {
+			expect(renderTemplate("{{a}}", context)).toBe("A");
+			expect(renderTemplate("{{b}}", context)).toBe("B");
+			expect(renderTemplate("{{#if a}}", context)).toBe("");
+		}
+	});
+
 	it("collapses runs of blank lines and trims outer newlines", () => {
 		expect(renderTemplate("\n\na\n\n\n\nb\n\n", {})).toBe("a\n\nb");
 	});

@@ -8,19 +8,13 @@ import {
 	type Annotation,
 	DEFAULT_ANNOTATION_TEMPLATE,
 	type FormatOptions,
-	type HighlightColor,
+	HighlightColor,
 } from "../schemas.js";
 import { annotationUrl } from "./links.js";
 import { decodeHtmlEntities, resolveComment } from "./sanitize.js";
-import { renderTemplate } from "./template.js";
+import { renderTemplate, type TemplateContext } from "./template.js";
 
-const COLORS: ReadonlyArray<HighlightColor> = [
-	"cyan",
-	"green",
-	"yellow",
-	"orange",
-	"magenta",
-];
+const COLORS = HighlightColor.literals;
 
 /**
  * The Kavita highlight color for a highlight slot.
@@ -47,23 +41,23 @@ export const highlightVariables = (
 	annotation: Annotation,
 	options: FormatOptions,
 	kavitaUrl: URL,
-): Record<string, string | number> => {
+): TemplateContext => {
 	const text = decodeHtmlEntities(annotation.selectedText ?? "").trim();
 	const comment = options.includeComments
 		? (resolveComment(annotation) ?? "")
 		: "";
 	const page = annotation.pageNumber > 0 ? annotation.pageNumber : 0;
 	const place = page > 0 ? `Page ${page}` : "Highlight";
+	const quote = quoteLines(text);
+	const color = highlightColor(annotation.selectedSlotIndex);
 	return {
-		quote: quoteLines(text),
-		blockquote: quoteLines(text),
+		quote,
+		blockquote: quote,
 		selectedText: text,
 		comment,
 		commentQuote: comment.split("\n").join("\n> "),
-		callout: options.highlightColors
-			? `kavita-${highlightColor(annotation.selectedSlotIndex)}`
-			: "quote",
-		color: highlightColor(annotation.selectedSlotIndex),
+		callout: options.highlightColors ? `kavita-${color}` : "quote",
+		color,
 		fold: annotation.containsSpoiler ? "-" : "",
 		location: annotation.containsSpoiler ? `Spoiler · ${place}` : place,
 		link: annotationUrl(kavitaUrl, annotation),
@@ -131,6 +125,23 @@ export const readingOrder: Order.Order<Annotation> = Order.combine(
 );
 
 /**
+ * Split items into runs of neighbours that share a key.
+ *
+ * @since 2.0.0
+ * @category Highlights
+ */
+export const runsBy = <A>(
+	items: ReadonlyArray<A>,
+	key: (item: A) => string,
+): Array<Arr.NonEmptyArray<A>> =>
+	Arr.isReadonlyArrayNonEmpty(items)
+		? Arr.groupWith(items, (a, b) => key(a) === key(b))
+		: [];
+
+const chapterHeading = (annotation: Annotation): string =>
+	annotation.chapterTitle?.trim() || "Highlights";
+
+/**
  * A chapter heading and its highlights, in reading order.
  *
  * @since 2.0.0
@@ -138,19 +149,10 @@ export const readingOrder: Order.Order<Annotation> = Order.combine(
  */
 export const chapters = (
 	annotations: ReadonlyArray<Annotation>,
-): Array<readonly [string, Arr.NonEmptyArray<Annotation>]> => {
-	const groups: Array<[string, Arr.NonEmptyArray<Annotation>]> = [];
-	for (const annotation of pipe(annotations, Arr.sort(readingOrder))) {
-		const title = annotation.chapterTitle?.trim() || "Highlights";
-		const last = groups.at(-1);
-		if (last !== undefined && last[0] === title) {
-			last[1].push(annotation);
-		} else {
-			groups.push([title, [annotation]]);
-		}
-	}
-	return groups;
-};
+): Array<readonly [string, Arr.NonEmptyArray<Annotation>]> =>
+	runsBy(pipe(annotations, Arr.sort(readingOrder)), chapterHeading).map(
+		(group) => [chapterHeading(group[0]), group],
+	);
 
 /**
  * Render a book's highlights as chapter sections with the given heading level.

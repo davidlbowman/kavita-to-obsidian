@@ -16,6 +16,7 @@ import {
 	DEFAULT_ANNOTATION_TEMPLATE,
 	DEFAULT_SETTINGS,
 	decodePluginSettings,
+	isHttpUrl,
 	type PluginSettings,
 } from "../schemas.js";
 import type { ConnectionResult } from "./SyncController.js";
@@ -44,11 +45,12 @@ const isSingleFile = (host: SettingsHost) => () =>
 	host.settings.exportMode === "single-file";
 
 const validateUrl = (value: string): string | undefined => {
-	if (value.trim() === "") return undefined;
-	if (!URL.canParse(value.trim()))
+	const address = value.trim();
+	if (address === "") return undefined;
+	if (!URL.canParse(address)) {
 		return "Enter a full address like https://kavita.example.com";
-	const { protocol } = new URL(value.trim());
-	return protocol === "http:" || protocol === "https:"
+	}
+	return isHttpUrl(new URL(address))
 		? undefined
 		: "The address must start with http:// or https://";
 };

@@ -5,36 +5,7 @@
  */
 import { normalizePath } from "obsidian";
 
-/**
- * Windows reserved file names that cannot be used.
- *
- * @since 1.1.0
- * @category Path Utilities
- */
-const WINDOWS_RESERVED = new Set([
-	"CON",
-	"PRN",
-	"AUX",
-	"NUL",
-	"COM1",
-	"COM2",
-	"COM3",
-	"COM4",
-	"COM5",
-	"COM6",
-	"COM7",
-	"COM8",
-	"COM9",
-	"LPT1",
-	"LPT2",
-	"LPT3",
-	"LPT4",
-	"LPT5",
-	"LPT6",
-	"LPT7",
-	"LPT8",
-	"LPT9",
-]);
+const WINDOWS_RESERVED = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i;
 
 /**
  * Sanitize a string for use as a file or folder name.
@@ -50,38 +21,13 @@ const WINDOWS_RESERVED = new Set([
  * @category Path Utilities
  */
 export const sanitizePathSegment = (name: string): string => {
-	let sanitized = name
+	const sanitized = name
 		.replace(/[<>:"/\\|?*]/g, "-")
 		.replace(/\s+/g, " ")
 		.trim()
 		.slice(0, 200);
-
-	if (sanitized === "") {
-		return "Untitled";
-	}
-
-	const upperName = sanitized.toUpperCase();
-	if (WINDOWS_RESERVED.has(upperName)) {
-		sanitized = `${sanitized}_`;
-	}
-
-	return sanitized;
-};
-
-/**
- * Build a file path from root folder, series name, and book title.
- *
- * @since 1.1.0
- * @category Path Utilities
- */
-export const buildBookPath = (
-	rootFolder: string,
-	seriesName: string,
-	bookTitle: string,
-): string => {
-	const sanitizedSeries = sanitizePathSegment(seriesName);
-	const sanitizedBook = sanitizePathSegment(bookTitle);
-	return normalizePath(`${rootFolder}/${sanitizedSeries}/${sanitizedBook}.md`);
+	if (sanitized === "") return "Untitled";
+	return WINDOWS_RESERVED.test(sanitized) ? `${sanitized}_` : sanitized;
 };
 
 /**
@@ -93,34 +39,26 @@ export const buildBookPath = (
 export const buildSeriesPath = (
 	rootFolder: string,
 	seriesName: string,
-): string => {
-	const sanitizedSeries = sanitizePathSegment(seriesName);
-	return normalizePath(`${rootFolder}/${sanitizedSeries}`);
-};
+): string => normalizePath(`${rootFolder}/${sanitizePathSegment(seriesName)}`);
 
 /**
- * Handle duplicate book titles by appending chapter ID.
+ * Build a note path from root folder, series name, and book title.
+ *
+ * Pass the chapter id to get the alternative path used when another note
+ * already sits at the plain one.
  *
  * @since 1.1.0
  * @category Path Utilities
  */
-export const buildUniqueBookPath = (
+export const buildBookPath = (
 	rootFolder: string,
 	seriesName: string,
 	bookTitle: string,
-	chapterId: number,
-	existingPaths: ReadonlySet<string>,
+	chapterId?: number,
 ): string => {
-	const basePath = buildBookPath(rootFolder, seriesName, bookTitle);
-
-	if (!existingPaths.has(basePath)) {
-		return basePath;
-	}
-
-	const sanitizedSeries = sanitizePathSegment(seriesName);
-	const sanitizedBook = sanitizePathSegment(bookTitle);
+	const suffix = chapterId === undefined ? "" : ` (ch-${chapterId})`;
 	return normalizePath(
-		`${rootFolder}/${sanitizedSeries}/${sanitizedBook} (ch-${chapterId}).md`,
+		`${buildSeriesPath(rootFolder, seriesName)}/${sanitizePathSegment(bookTitle)}${suffix}.md`,
 	);
 };
 

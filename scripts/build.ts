@@ -1,38 +1,29 @@
 /**
- * Build script for Obsidian plugin using esbuild.
+ * Bundle the plugin into `main.js` with esbuild.
+ *
+ * The bundle targets the browser so it also loads on mobile: importing a
+ * Node built-in fails the build instead of failing on a phone.
  *
  * Usage:
- *   bun run scripts/build.ts              # Development build
- *   bun run scripts/build.ts --production # Production build (minified)
+ *   bun run scripts/build.ts              # development build, inline source map
+ *   bun run scripts/build.ts --production # minified production build
+ *
+ * @module
  */
-
 import esbuild from "esbuild";
 
-const isProduction = process.argv.includes("--production");
+const production = process.argv.includes("--production");
 
 await esbuild.build({
 	entryPoints: ["src/main.ts"],
 	bundle: true,
 	outfile: "main.js",
-	platform: "node",
+	platform: "browser",
 	format: "cjs",
-	external: [
-		"obsidian",
-		"electron",
-		"@codemirror/autocomplete",
-		"@codemirror/collab",
-		"@codemirror/commands",
-		"@codemirror/language",
-		"@codemirror/lint",
-		"@codemirror/search",
-		"@codemirror/state",
-		"@codemirror/view",
-		"@lezer/common",
-		"@lezer/highlight",
-		"@lezer/lr",
-	],
-	minify: isProduction,
-	sourcemap: isProduction ? false : "inline",
-	treeShaking: true,
+	target: "es2022",
+	external: ["obsidian", "electron", "@codemirror/*", "@lezer/*"],
+	minify: production,
+	sourcemap: production ? false : "inline",
+	legalComments: "none",
 	logLevel: "info",
 });
