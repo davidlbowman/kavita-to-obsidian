@@ -7,7 +7,7 @@
 import { Array as Arr, Order, pipe } from "effect";
 import type { Book, FormatOptions } from "../schemas.js";
 import { byline } from "./bookNote.js";
-import { renderChapters, visibleCount } from "./highlight.js";
+import { renderChapters, runsBy, visibleCount } from "./highlight.js";
 import type { NoteContent } from "./note.js";
 
 /**
@@ -22,6 +22,8 @@ export const SINGLE_NOTE_KEYS: ReadonlyArray<string> = [
 	"highlights",
 	"updated",
 ];
+
+const TITLE = "Kavita highlights";
 
 const bookOrder: Order.Order<Book> = Order.combine(
 	Order.mapInput(Order.String, (b: Book) => b.seriesName),
@@ -40,19 +42,14 @@ export const singleSection = (
 	kavitaUrl: URL,
 ): string => {
 	if (books.length === 0) {
-		return "# Kavita highlights\n\n*No highlights yet. Highlight something in Kavita, then sync again.*";
+		return `# ${TITLE}\n\n*No highlights yet. Highlight something in Kavita, then sync again.*`;
 	}
-	const series: Array<Arr.NonEmptyArray<Book>> = [];
-	for (const book of pipe(books, Arr.sort(bookOrder))) {
-		const last = series.at(-1);
-		if (last !== undefined && last[0].seriesName === book.seriesName) {
-			last.push(book);
-		} else {
-			series.push([book]);
-		}
-	}
+	const series = runsBy(
+		pipe(books, Arr.sort(bookOrder)),
+		(book) => book.seriesName,
+	);
 	return [
-		"# Kavita highlights",
+		`# ${TITLE}`,
 		...series.map((group) =>
 			[
 				`## ${group[0].seriesName}`,
@@ -80,7 +77,7 @@ export const singleNote = (
 	kavitaUrl: URL,
 ): NoteContent => ({
 	properties: {
-		title: "Kavita highlights",
+		title: TITLE,
 		books: books.length,
 		highlights: books.reduce(
 			(sum, book) => sum + visibleCount(book.annotations, options),

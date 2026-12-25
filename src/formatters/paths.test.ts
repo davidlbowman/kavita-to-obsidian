@@ -10,7 +10,6 @@ import {
 	buildCoverPath,
 	buildLibraryPath,
 	buildSeriesPath,
-	buildUniqueBookPath,
 	COVERS_FOLDER,
 	sanitizePathSegment,
 } from "./paths.js";
@@ -87,18 +86,15 @@ describe("buildBookPath / buildSeriesPath", () => {
 	);
 });
 
-describe("buildUniqueBookPath", () => {
+describe("buildBookPath with a chapter id", () => {
 	it.prop(
-		"returns the base path when unused and appends the chapter id on collision",
+		"appends the chapter id to the plain path",
 		[Schema.String, Schema.String, Schema.Int],
 		([series, book, chapterId]) => {
 			const base = buildBookPath("Root", series, book);
-			expect(
-				buildUniqueBookPath("Root", series, book, chapterId, new Set()),
-			).toBe(base);
-			expect(
-				buildUniqueBookPath("Root", series, book, chapterId, new Set([base])),
-			).toBe(`${base.slice(0, -".md".length)} (ch-${chapterId}).md`);
+			expect(buildBookPath("Root", series, book, chapterId)).toBe(
+				`${base.slice(0, -".md".length)} (ch-${chapterId}).md`,
+			);
 		},
 	);
 });

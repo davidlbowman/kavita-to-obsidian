@@ -1,9 +1,80 @@
 /**
  * Pure template engine with Mustache-like syntax for formatting annotations.
  *
+ * A template is compiled once into a render function, so rendering thousands
+ * of highlights never re-parses it.
+ *
  * @module
  */
 import { Result } from "effect";
+
+/**
+ * The values a template can reference.
+ *
+ * @since 2.0.0
+ * @category Template
+ */
+export type TemplateContext = Readonly<Record<string, string | number>>;
+
+type Render = (context: TemplateContext) => string;
+
+const TOKEN = /\{\{(?:#if\s+(\w+)|(\/if)|(\w+))\}\}/g;
+
+const join =
+	(parts: ReadonlyArray<Render>): Render =>
+	(context) =>
+		parts.reduce((text, part) => text + part(context), "");
+
+const compile = (template: string): Result.Result<Render, string> => {
+	const root: Array<Render> = [];
+	const open: Array<{
+		readonly variable: string;
+		readonly parts: Array<Render>;
+	}> = [];
+	const parts = () => open.at(-1)?.parts ?? root;
+	let end = 0;
+
+	for (const match of template.matchAll(TOKEN)) {
+		const [token, condition, close, variable] = match;
+		const text = template.slice(end, match.index);
+		if (text !== "") parts().push(() => text);
+		end = match.index + token.length;
+
+		if (condition !== undefined) {
+			open.push({ variable: condition, parts: [] });
+		} else if (close !== undefined) {
+			const block = open.pop();
+			if (block === undefined) {
+				return Result.fail("Unexpected {{/if}} without matching {{#if}}");
+			}
+			const body = join(block.parts);
+			parts().push((context) => (context[block.variable] ? body(context) : ""));
+		} else if (variable !== undefined) {
+			parts().push((context) => String(context[variable] ?? ""));
+		}
+	}
+
+	if (open.length > 0) {
+		return Result.fail(
+			`Unclosed {{#if}} block: ${open.length} opening tag(s) without matching {{/if}}`,
+		);
+	}
+	const tail = template.slice(end);
+	root.push(() => tail);
+	const body = join(root);
+	return Result.succeed((context) =>
+		body(context)
+			.replace(/\n{3,}/g, "\n\n")
+			.replace(/^\n+|\n+$/g, ""),
+	);
+};
+
+let cached: readonly [string, Result.Result<Render, string>] | undefined;
+
+const compiled = (template: string): Result.Result<Render, string> => {
+	if (cached?.[0] !== template) cached = [template, compile(template)];
+	return cached[1];
+};
 
 /**
  * Validate template syntax by checking that all `{{#if}}` blocks have matching `{{/if}}` closers.
@@ -13,110 +84,8 @@ import { Result } from "effect";
  */
 export const validateTemplate = (
 	template: string,
-): Result.Result<void, string> => {
-	let depth = 0;
-	const ifPattern = /\{\{#if\s+\w+\}\}/g;
-	const endIfPattern = /\{\{\/if\}\}/g;
-
-	const opens = template.match(ifPattern) ?? [];
-	const closes = template.match(endIfPattern) ?? [];
-
-	const tokens: Array<{
-		readonly type: "open" | "close";
-		readonly index: number;
-	}> = [];
-
-	for (const match of template.matchAll(ifPattern)) {
-		tokens.push({ type: "open", index: match.index ?? 0 });
-	}
-	for (const match of template.matchAll(endIfPattern)) {
-		tokens.push({ type: "close", index: match.index ?? 0 });
-	}
-
-	tokens.sort((a, b) => a.index - b.index);
-
-	for (const token of tokens) {
-		if (token.type === "open") {
-			depth++;
-		} else {
-			depth--;
-		}
-		if (depth < 0) {
-			return Result.fail("Unexpected {{/if}} without matching {{#if}}");
-		}
-	}
-
-	if (depth > 0) {
-		const unclosed = opens.length - closes.length;
-		return Result.fail(
-			`Unclosed {{#if}} block: ${unclosed} opening tag(s) without matching {{/if}}`,
-		);
-	}
-
-	return Result.void;
-};
-
-/**
- * Resolve `{{#if var}}...{{/if}}` blocks, recursing into nested blocks.
- */
-const processConditionals = (
-	template: string,
-	context: Record<string, string | number>,
-): string => {
-	const ifOpenPattern = /\{\{#if\s+(\w+)\}\}/;
-
-	let result = template;
-	let match = ifOpenPattern.exec(result);
-
-	while (match !== null) {
-		const startIndex = match.index;
-		const varName = match[1];
-		const afterOpen = startIndex + match[0].length;
-
-		let depth = 1;
-		let searchIndex = afterOpen;
-
-		while (depth > 0 && searchIndex < result.length) {
-			const nextOpen = result.indexOf("{{#if ", searchIndex);
-			const nextClose = result.indexOf("{{/if}}", searchIndex);
-
-			if (nextClose === -1) {
-				return result;
-			}
-
-			if (nextOpen !== -1 && nextOpen < nextClose) {
-				depth++;
-				searchIndex = nextOpen + 1;
-			} else {
-				depth--;
-				if (depth === 0) {
-					const innerContent = result.slice(afterOpen, nextClose);
-					const endIndex = nextClose + "{{/if}}".length;
-
-					const value = varName !== undefined ? context[varName] : undefined;
-					const isTruthy =
-						value !== undefined &&
-						value !== null &&
-						value !== "" &&
-						value !== 0;
-
-					const replacement = isTruthy
-						? processConditionals(innerContent, context)
-						: "";
-
-					result =
-						result.slice(0, startIndex) + replacement + result.slice(endIndex);
-					break;
-				}
-				searchIndex = nextClose + 1;
-			}
-		}
-
-		match = ifOpenPattern.exec(result);
-	}
-
-	return result;
-};
+): Result.Result<void, string> =>
+	Result.map(compiled(template), () => undefined);
 
 /**
  * Render a Mustache-like template with the given context.
@@ -130,27 +99,8 @@ const processConditionals = (
  */
 export const renderTemplate = (
 	template: string,
-	context: Record<string, string | number>,
+	context: TemplateContext,
 ): string => {
-	if (Result.isFailure(validateTemplate(template))) {
-		return "";
-	}
-
-	const afterConditionals = processConditionals(template, context);
-
-	const afterInterpolation = afterConditionals.replace(
-		/\{\{(\w+)\}\}/g,
-		(_match, key: string) => {
-			const value = context[key];
-			if (value === undefined || value === null) {
-				return "";
-			}
-			return String(value);
-		},
-	);
-
-	return afterInterpolation
-		.replace(/\n{3,}/g, "\n\n")
-		.replace(/^\n+/, "")
-		.replace(/\n+$/, "");
+	const render = compiled(template);
+	return Result.isSuccess(render) ? render.success(context) : "";
 };

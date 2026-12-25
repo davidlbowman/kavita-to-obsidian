@@ -41,6 +41,28 @@ import { PluginConfig } from "./PluginConfig.js";
 export const PLUGIN_NAME = "kavita-to-obsidian";
 
 /**
+ * Every Kavita endpoint the plugin calls. All but `authenticate` are reads.
+ *
+ * @since 2.0.0
+ * @category Constants
+ */
+export const ENDPOINTS = {
+	authenticate: "/api/Plugin/authenticate",
+	account: "/api/Account",
+	annotations: "/api/Annotation/all-filtered",
+	volumes: "/api/Series/volumes",
+	cover: "/api/Image/chapter-cover",
+};
+
+/**
+ * How many requests run against Kavita at once.
+ *
+ * @since 2.0.0
+ * @category Constants
+ */
+export const KAVITA_CONCURRENCY = 4;
+
+/**
  * A downloaded cover image.
  *
  * @since 2.0.0
@@ -99,7 +121,6 @@ export const toKavitaError =
 	};
 
 const request = <S extends Schema.Decoder<unknown>>(
-	endpoint: string,
 	client: HttpClient.HttpClient,
 	req: HttpClientRequest.HttpClientRequest,
 	schema: S,
@@ -108,7 +129,7 @@ const request = <S extends Schema.Decoder<unknown>>(
 		.execute(req)
 		.pipe(
 			Effect.flatMap(HttpClientResponse.schemaBodyJson(schema)),
-			Effect.mapError(toKavitaError(endpoint)),
+			Effect.mapError(toKavitaError(req.url)),
 		);
 
 /**
@@ -155,9 +176,8 @@ export class KavitaClient extends Context.Service<
 			);
 
 			const session = yield* request(
-				"/api/Plugin/authenticate",
 				http,
-				HttpClientRequest.post("/api/Plugin/authenticate").pipe(
+				HttpClientRequest.post(ENDPOINTS.authenticate).pipe(
 					HttpClientRequest.setUrlParams({
 						apiKey: Redacted.value(config.kavitaApiKey),
 						pluginName: PLUGIN_NAME,
@@ -171,16 +191,14 @@ export class KavitaClient extends Context.Service<
 			);
 
 			const user = yield* request(
-				"/api/Account",
 				authed,
-				HttpClientRequest.get("/api/Account"),
+				HttpClientRequest.get(ENDPOINTS.account),
 				CurrentUser,
 			);
 
 			const annotations = request(
-				"/api/Annotation/all-filtered",
 				authed,
-				HttpClientRequest.post("/api/Annotation/all-filtered").pipe(
+				HttpClientRequest.post(ENDPOINTS.annotations).pipe(
 					HttpClientRequest.bodyJsonUnsafe({
 						statements: [
 							{
@@ -202,9 +220,8 @@ export class KavitaClient extends Context.Service<
 				seriesId: number,
 			) {
 				return yield* request(
-					"/api/Series/volumes",
 					authed,
-					HttpClientRequest.get("/api/Series/volumes").pipe(
+					HttpClientRequest.get(ENDPOINTS.volumes).pipe(
 						HttpClientRequest.setUrlParams({ seriesId: String(seriesId) }),
 					),
 					Volumes,
@@ -225,7 +242,7 @@ export class KavitaClient extends Context.Service<
 			) {
 				return yield* images
 					.execute(
-						HttpClientRequest.get("/api/Image/chapter-cover").pipe(
+						HttpClientRequest.get(ENDPOINTS.cover).pipe(
 							HttpClientRequest.setUrlParams({
 								chapterId: String(chapterId),
 								apiKey: Redacted.value(config.kavitaApiKey),
@@ -245,7 +262,7 @@ export class KavitaClient extends Context.Service<
 							(error) => error.response?.status === 404,
 							() => Effect.succeedNone,
 						),
-						Effect.mapError(toKavitaError("/api/Image/chapter-cover")),
+						Effect.mapError(toKavitaError(ENDPOINTS.cover)),
 					);
 			});
 

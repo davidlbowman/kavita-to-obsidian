@@ -13,6 +13,7 @@ import { MY_NOTES_HEADING } from "../formatters/note.js";
 import {
 	buildBookPath,
 	buildCoverPath,
+	COVERS_FOLDER,
 	buildLibraryPath,
 } from "../formatters/paths.js";
 import {
@@ -312,6 +313,32 @@ describe("NoteSync, one note per book", () => {
 		}),
 	);
 
+	it.effect("downloads missing covers side by side", () =>
+		Effect.gen(function* () {
+			const { annotations } = yield* library;
+			const fake = makeFakeApp();
+			let inFlight = 0;
+			let peak = 0;
+			const { client } = stubKavita(
+				() => annotations,
+				() =>
+					Effect.gen(function* () {
+						inFlight++;
+						peak = Math.max(peak, inFlight);
+						yield* Effect.yieldNow;
+						inFlight--;
+						return Option.some({ data: new ArrayBuffer(1), extension: "png" });
+					}),
+			);
+			yield* sync(fake, client);
+
+			assert.strictEqual(peak, 2);
+			assert.strictEqual(fake.binaries().size, 2);
+			assert.include(fake.read(EMBERS) ?? "", "cover:");
+			assert.include(fake.read(CINDERS) ?? "", "cover:");
+		}),
+	);
+
 	it.effect("skips covers when turned off or when a download fails", () =>
 		Effect.gen(function* () {
 			const { annotations } = yield* library;
@@ -332,6 +359,20 @@ describe("NoteSync, one note per book", () => {
 			assert.strictEqual(summary.notesCreated, 2);
 			assert.strictEqual(failing.binaries().size, 0);
 			assert.notInclude(failing.read(EMBERS) ?? "", "cover:");
+
+			const blocked = makeFakeApp();
+			blocked.seed(`${ROOT}/${COVERS_FOLDER}`, "a note where the folder goes");
+			const blockedKavita = stubKavita(
+				() => annotations,
+				() =>
+					Effect.succeed(
+						Option.some({ data: new ArrayBuffer(1), extension: "png" }),
+					),
+			);
+			const unblocked = yield* sync(blocked, blockedKavita.client);
+			assert.strictEqual(unblocked.notesCreated, 2);
+			assert.strictEqual(blockedKavita.coverCalls.length, 0);
+			assert.notInclude(blocked.read(EMBERS) ?? "", "cover:");
 		}),
 	);
 
@@ -435,6 +476,7 @@ describe("NoteSync, one note per book", () => {
 			assert.deepStrictEqual(messages, [
 				"Getting your highlights…",
 				"Looking up book details…",
+				"Getting 2 covers…",
 				"Writing 1 of 2: Embers",
 				"Writing 2 of 2: Cinders",
 			]);

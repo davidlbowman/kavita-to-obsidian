@@ -12,6 +12,15 @@ import type { ObsidianApp } from "./services/ObsidianApp.js";
 import { ObsidianVault } from "./services/ObsidianVault.js";
 import { PluginConfig } from "./services/PluginConfig.js";
 
+const kavitaLayer = (
+	settings: PluginSettings,
+	http: Layer.Layer<HttpClient.HttpClient>,
+) =>
+	KavitaClient.layerNoDeps.pipe(
+		Layer.provide(PluginConfig.fromSettings(settings)),
+		Layer.provide(http),
+	);
+
 /**
  * Everything a sync needs, built from settings, the app, and an HTTP client.
  *
@@ -44,9 +53,9 @@ export const runSync = (
 	app: ObsidianApp["Service"],
 	http: Layer.Layer<HttpClient.HttpClient>,
 ) =>
-	Effect.gen(function* () {
-		return yield* (yield* NoteSync).sync;
-	}).pipe(Effect.provide(syncLayer(settings, app, http)));
+	NoteSync.use((notes) => notes.sync).pipe(
+		Effect.provide(syncLayer(settings, app, http)),
+	);
 
 /**
  * Connect, then report who the auth key belongs to and what it can sync.
@@ -68,14 +77,7 @@ export const checkConnection = (
 			books: new Set(annotations.map((a) => a.chapterId)).size,
 		};
 		return info;
-	}).pipe(
-		Effect.provide(
-			KavitaClient.layerNoDeps.pipe(
-				Layer.provide(PluginConfig.fromSettings(settings)),
-				Layer.provide(http),
-			),
-		),
-	);
+	}).pipe(Effect.provide(kavitaLayer(settings, http)));
 
 /**
  * "3 books" / "1 book".
@@ -136,14 +138,7 @@ export const recentHighlights = (
 		return annotations
 			.toSorted((a, b) => b.createdUtc.localeCompare(a.createdUtc))
 			.slice(0, count);
-	}).pipe(
-		Effect.provide(
-			KavitaClient.layerNoDeps.pipe(
-				Layer.provide(PluginConfig.fromSettings(settings)),
-				Layer.provide(http),
-			),
-		),
-	);
+	}).pipe(Effect.provide(kavitaLayer(settings, http)));
 
 /**
  * "just now", "5 minutes ago", "3 hours ago", "2 days ago".
@@ -154,11 +149,10 @@ export const recentHighlights = (
 export const timeAgo = (iso: string, now: number): string => {
 	const then = Date.parse(iso);
 	if (Number.isNaN(then)) return "never";
-	const minutes = Math.round((now - then) / 60000);
+	const minutes = Math.round((now - then) / 60_000);
 	if (minutes < 1) return "just now";
-	if (minutes < 60) return `${minutes} minute${minutes === 1 ? "" : "s"} ago`;
+	if (minutes < 60) return `${plural(minutes, "minute")} ago`;
 	const hours = Math.round(minutes / 60);
-	if (hours < 24) return `${hours} hour${hours === 1 ? "" : "s"} ago`;
-	const days = Math.round(hours / 24);
-	return `${days} day${days === 1 ? "" : "s"} ago`;
+	if (hours < 24) return `${plural(hours, "hour")} ago`;
+	return `${plural(Math.round(hours / 24), "day")} ago`;
 };
