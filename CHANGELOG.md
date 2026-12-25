@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.2] - 2026-12-24
+
+### Changed
+
+- **Faster first syncs.** Missing book covers download four at a time instead of one after another.
+- **Lighter repeat syncs.** Each note is read once instead of twice, and a note that hasn't changed is never written. The highlight template is parsed once per sync instead of once per highlight.
+
+### Fixed
+
+- Emoji and other characters Kavita sends as numeric entities (such as `&#128512;`) now appear correctly instead of as broken characters.
+- Entities are decoded exactly once, so text that mentions an entity (`&amp;lt;`) keeps it (`&lt;`), and unknown entities are always left as written.
+- A highlight template with `{{#if}}` blocks separated from their variable by a tab or several spaces now renders nested blocks correctly.
+
+### Technical
+
+- Upgraded every dependency: Effect 4.2.2, TypeScript 7.1 (with TypeScript 6 for the Obsidian ESLint rules, which need its API), Vitest 5.1, ESLint 10, eslint-plugin-obsidianmd 0.6, Obsidian API 1.16, oxlint 1.99, Bun 1.5, and Node 26 in CI. `main.js` is 457 KB, up from 386 KB, because Effect 4.2's schema module is larger.
+- The build targets the browser, so a Node built-in can never slip into the mobile bundle.
+- Coverage thresholds raised to 100% lines, functions, and statements, and 95% branches.
+- CI shares one setup action and one live-Kavita workflow, pins every action to a commit, and publishes each release with its changelog entry as the release notes. `check-version` fails when the changelog has no entry for the version.
+- Work is committed straight to `staging`; `main` only changes through a `staging` → `main` release PR merged with a merge commit.
+
 ## [1.3.1] - 2026-10-12
 
 ### Changed

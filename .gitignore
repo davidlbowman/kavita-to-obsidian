@@ -5,9 +5,6 @@ node_modules/
 main.js
 *.js.map
 
-# Docs (local strategy/planning)
-docs/
-
 # Environment
 .env
 .env.local
@@ -21,10 +18,6 @@ docs/
 # OS
 .DS_Store
 Thumbs.db
-
-# Bun
-bun.lockb
-
 
 # Coverage reports
 coverage/
