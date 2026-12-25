@@ -94,6 +94,7 @@ export class LiveKavita extends Context.Service<
 			const api = yield* makeKavitaAdmin(url);
 			yield* Effect.logInfo(`Waiting for Kavita at ${url}`);
 			yield* api.waitUntilHealthy;
+			yield* Effect.logInfo("Kavita is up; signing in and scanning the books");
 
 			const admin = yield* api
 				.login(ADMIN.username, ADMIN.password)

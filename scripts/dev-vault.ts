@@ -33,7 +33,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { Effect, Schema } from "effect";
 import { LiveKavita } from "../test-integration/support/LiveKavita.js";
 
@@ -59,13 +59,25 @@ const run = (command: string, args: ReadonlyArray<string>) => {
 };
 
 const capture = (command: string, args: ReadonlyArray<string>): string =>
-	execFileSync(command, args, { encoding: "utf8" }).trim();
+	execFileSync(command, args, {
+		encoding: "utf8",
+		stdio: ["ignore", "pipe", "ignore"],
+	}).trim();
+
+/**
+ * Where Windows programs are started from under WSL: `cmd.exe` complains
+ * when its working directory is a `\\wsl.localhost` path.
+ */
+const WINDOWS_CWD = "/mnt/c";
 
 const windowsPath = (wslPath: string) => capture("wslpath", ["-w", wslPath]);
 
 const windowsHome = (): string =>
 	capture("wslpath", [
-		capture("cmd.exe", ["/c", "echo %USERPROFILE%"]).replace(/\r/g, ""),
+		execFileSync("cmd.exe", ["/c", "echo %USERPROFILE%"], {
+			encoding: "utf8",
+			cwd: WINDOWS_CWD,
+		}).trim(),
 	]);
 
 const userHome = isWsl ? windowsHome() : homedir();
@@ -82,6 +94,14 @@ const obsidianConfig = isWsl
 			)
 		: join(homedir(), ".config", "obsidian", "obsidian.json");
 
+if (!existsSync(dirname(obsidianConfig))) {
+	console.error(
+		`Obsidian isn't set up on this machine (no ${dirname(obsidianConfig)}).
+Install it from https://obsidian.md${isWsl ? " (or: winget.exe install Obsidian.Obsidian)" : ""}, open it once, then run this again.`,
+	);
+	process.exit(1);
+}
+
 const closeObsidian = (force = false) => {
 	if (isWsl) {
 		spawnSync("taskkill.exe", [
@@ -95,8 +115,9 @@ const closeObsidian = (force = false) => {
 };
 
 const openUri = (uri: string) => {
-	if (isWsl) spawnSync("cmd.exe", ["/c", "start", "", uri]);
-	else if (process.platform === "darwin") spawnSync("open", [uri]);
+	if (isWsl) {
+		spawnSync("cmd.exe", ["/c", "start", "", uri], { cwd: WINDOWS_CWD });
+	} else if (process.platform === "darwin") spawnSync("open", [uri]);
 	else spawnSync("xdg-open", [uri]);
 };
 
@@ -157,7 +178,9 @@ run("bun", ["run", "build"]);
 const seedLocal = async () => {
 	console.log("Starting Kavita…");
 	run("bun", ["run", "integration:up"]);
-	console.log("Seeding Kavita…");
+	console.log(
+		"Seeding Kavita… (about a minute on a cold start, while Kavita boots)",
+	);
 	return Effect.runPromise(
 		Effect.gen(function* () {
 			const kavita = yield* LiveKavita;
