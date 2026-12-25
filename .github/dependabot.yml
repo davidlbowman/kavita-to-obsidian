@@ -1,0 +1,10 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directories: ["/", "/.github/actions/setup"]
+    target-branch: staging
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]

@@ -1,8 +1,9 @@
 /**
- * Fail unless package.json, manifest.json, and versions.json agree on the
- * release version. Prints the version on success.
+ * Fail unless package.json, manifest.json, versions.json, and CHANGELOG.md
+ * agree on the release version. Prints the version on success, or that
+ * version's changelog entry with `--notes`.
  *
- * Usage: bun run scripts/check-version.ts
+ * Usage: bun run scripts/check-version.ts [--notes]
  *
  * @module
  */
@@ -23,6 +24,14 @@ const manifest = read("manifest.json", Manifest);
 const pkg = read("package.json", Package);
 const versions = read("versions.json", Versions);
 
+const notes = readFileSync("CHANGELOG.md", "utf8")
+	.split(/^## /m)
+	.find((entry) => entry.startsWith(`[${manifest.version}]`))
+	?.split("\n")
+	.slice(1)
+	.join("\n")
+	.trim();
+
 const problems = [
 	pkg.version === manifest.version
 		? undefined
@@ -30,10 +39,11 @@ const problems = [
 	versions[manifest.version] === manifest.minAppVersion
 		? undefined
 		: `versions.json must map ${manifest.version} to ${manifest.minAppVersion}`,
+	notes ? undefined : `CHANGELOG.md needs a "## [${manifest.version}]" entry`,
 ].filter((problem) => problem !== undefined);
 
 if (problems.length > 0) {
 	console.error(problems.join("\n"));
 	process.exit(1);
 }
-console.log(manifest.version);
+console.log(process.argv.includes("--notes") ? notes : manifest.version);

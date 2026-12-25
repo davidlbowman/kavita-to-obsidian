@@ -1,0 +1,52 @@
+name: Live Kavita
+
+on:
+  workflow_call:
+    inputs:
+      versions:
+        description: JSON array of jvmilazz0/kavita image tags to test against.
+        required: true
+        type: string
+      ref:
+        description: Branch to test; defaults to the calling workflow's ref.
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    name: ${{ matrix.kavita }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        kavita: ${{ fromJSON(inputs.versions) }}
+    env:
+      KAVITA_VERSION: ${{ matrix.kavita }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup
+
+      - name: Start Kavita
+        run: |
+          docker compose -f test-integration/docker-compose.yml pull
+          bun run integration:up
+
+      - name: Live integration tests
+        run: bun run integration:test
+
+      - name: Kavita logs
+        if: failure()
+        run: docker compose -f test-integration/docker-compose.yml logs --no-color | tail -200
+
+      - name: Stop Kavita
+        if: always()
+        run: bun run integration:down
