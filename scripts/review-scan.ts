@@ -16,7 +16,7 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { ESLint } from "eslint";
-import obsidianmd from "eslint-plugin-obsidianmd";
+import { reviewRules } from "../eslint.config.mjs";
 
 const FLAGGED_IN_BUNDLE: ReadonlyArray<readonly [string, RegExp]> = [
 	[
@@ -39,24 +39,14 @@ const eslint = new ESLint({
 		{
 			ignores: [
 				"node_modules/**",
+				"coverage/**",
+				"main.js",
+				"*.config.*",
 				"**/*.test.ts",
 				"**/scripts/**",
-				"*.config.*",
-				"main.js",
-				"coverage/**",
 			],
 		},
-		...obsidianmd.configs.recommended,
-		{
-			files: ["**/*.ts"],
-			languageOptions: { parserOptions: { projectService: true } },
-			rules: {
-				"obsidianmd/ui/sentence-case": [
-					"warn",
-					{ brands: ["Kavita", "Bases"], enforceCamelCaseLower: true },
-				],
-			},
-		},
+		...reviewRules,
 	],
 });
 

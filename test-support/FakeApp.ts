@@ -152,6 +152,7 @@ export const makeFakeApp = (): FakeApp => {
 				if (node === undefined) throw new Error("File does not exist.");
 				trashed.push(file.path);
 				detach(node);
+				return true;
 			},
 		},
 		metadataCache: {
